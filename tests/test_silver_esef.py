@@ -47,3 +47,53 @@ def test_format_identique_a_la_couche_us_et_flux_non_calcule():
     assert tableau["investissements"].isna().all()
     assert (tableau["devise"] == "EUR").all()
     assert tableau.loc[0, "cik"] == "FR0000000000"
+
+
+# --- Achats d'immobilisations (capex) : lus seulement avec les concepts IFRS standard ---
+TOTAL = "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets"
+CORPOREL = "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"
+INCORPOREL = "PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities"
+
+
+def avec_capex(**valeurs):
+    """Faits d'exemple plus des flux annuels 2024 de capex : avec_capex(**{CORPOREL: 10.0})."""
+    faits = faits_exemple()
+    ajouts = [
+        {"concept": concept, "debut": date(2024, 1, 1), "fin": date(2024, 12, 31), "valeur": valeur}
+        for concept, valeur in valeurs.items()
+    ]
+    return pd.concat([faits, pd.DataFrame(ajouts)], ignore_index=True)
+
+
+def investissements(faits):
+    return construire_silver_esef(faits, "FR0000000000", "EXEMPLE").loc[0, "investissements"]
+
+
+def test_capex_total_combine():
+    assert investissements(avec_capex(**{TOTAL: 12.0})) == 12.0
+
+
+def test_capex_corporel_plus_incorporel():
+    assert investissements(avec_capex(**{CORPOREL: 10.0, INCORPOREL: 4.0})) == 14.0
+
+
+def test_capex_corporel_seul():
+    assert investissements(avec_capex(**{CORPOREL: 10.0})) == 10.0
+
+
+def test_capex_incorporel_seul_reste_vide():
+    assert pd.isna(investissements(avec_capex(**{INCORPOREL: 4.0})))
+
+
+def test_pas_de_double_compte_le_total_l_emporte():
+    assert investissements(avec_capex(**{TOTAL: 12.0, CORPOREL: 10.0, INCORPOREL: 4.0})) == 12.0
+
+
+def test_capex_en_negatif_devient_positif():
+    assert investissements(avec_capex(**{CORPOREL: -10.0})) == 10.0
+
+
+def test_sans_capex_vide_jamais_le_total_des_flux_d_investissement():
+    faits = avec_capex(CashFlowsFromUsedInInvestingActivities=-50.0)
+    assert pd.isna(investissements(faits))
+

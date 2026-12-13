@@ -10,9 +10,12 @@ sans changement. Correspondance IFRS -> colonnes silver, avec les écarts assum�
 - actif_courant          : CurrentAssets
 - passif_courant         : CurrentLiabilities
 - flux_operationnel      : CashFlowsFromUsedInOperatingActivities
-- investissements        : NON CALCULÉ (pas de concept standard IFRS ; le flux d'investissement
-                           total mélange acquisitions et placements, donc le free cash flow
-                           n'est pas fiable pour ces sociétés et reste vide)
+- investissements        : achats d'immobilisations (capex), lus seulement avec les concepts IFRS standard :
+                           le total corporel + incorporel s'il existe, sinon l'achat d'immobilisations
+                           corporelles plus, s'il est publié, celui d'incorporelles. Sans achat
+                           d'immobilisations corporelles lisible, la colonne reste vide : le flux
+                           d'investissement total mélange acquisitions et placements, il n'est jamais
+                           utilisé, et un free cash flow calculé sans capex serait faussement bon.
 """
 
 import logging
@@ -37,6 +40,11 @@ CORRESPONDANCE = {
     "passif_courant": (["CurrentLiabilities"], False),
     "flux_operationnel": (["CashFlowsFromUsedInOperatingActivities"], True),
 }
+CAPEX_TOTAL = (
+    "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets"
+)
+CAPEX_CORPOREL = "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"
+CAPEX_INCORPOREL = "PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities"
 
 
 def _serie(faits, concepts, est_un_flux):
@@ -61,6 +69,19 @@ def _serie_unique(faits, concept, est_un_flux):
     return lignes.drop_duplicates(subset=["fin"], keep="first").set_index("fin")["valeur"].astype("float64")
 
 
+def _capex(faits):
+    """Achats d'immobilisations par date de fin, en valeur positive (argent sorti). Vide si non lisible.
+
+    Le total corporel + incorporel l'emporte (pas de double compte) ; sinon le corporel, auquel on ajoute
+    l'incorporel s'il est publié. L'incorporel seul ne suffit pas : le résultat serait incomplet.
+    """
+    total = _serie(faits, [CAPEX_TOTAL], True).abs()
+    corporel = _serie(faits, [CAPEX_CORPOREL], True).abs()
+    incorporel = _serie(faits, [CAPEX_INCORPOREL], True).abs()
+    somme = corporel.add(incorporel, fill_value=0).reindex(corporel.index)
+    return total.combine_first(somme)
+
+
 def construire_silver_esef(faits, isin, nom):
     """Transforme les faits iXBRL d'une société en tableau annuel au schéma silver."""
     sorties = {}
@@ -71,13 +92,13 @@ def construire_silver_esef(faits, isin, nom):
     passif_et_capitaux = _serie(faits, ["EquityAndLiabilities"], False)
     capitaux = _serie(faits, ["Equity"], False)
     sorties["total_passif"] = passif_et_capitaux - capitaux
+    sorties["investissements"] = _capex(faits)
 
     tableau = pd.DataFrame(sorties)
     tableau = tableau.dropna(subset=["chiffre_affaires", "resultat_net"], how="all")
     tableau = tableau.reset_index().rename(columns={"index": "date_fin", "fin": "date_fin"})
     tableau["date_fin"] = pd.to_datetime(tableau["date_fin"]).dt.date.astype(str)
     tableau["annee"] = pd.to_datetime(tableau["date_fin"]).dt.year
-    tableau["investissements"] = float("nan")
     tableau["devise"] = DEVISE
     tableau.insert(0, "entreprise", nom)
     tableau.insert(0, "cik", isin)
