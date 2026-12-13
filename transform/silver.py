@@ -116,6 +116,24 @@ def serie_passif(us_gaap):
     return directe.combine_first(deduite)
 
 
+def accessions_annuelles(us_gaap):
+    """Numéro d'accession du 10-K d'origine de chaque date de fin d'exercice.
+
+    Un 10-K répète les années passées en comparatif : pour une date de fin, le rapport
+    d'origine est le plus ancien 10-K qui la mentionne, tous concepts confondus.
+    Renvoie {date_fin: numéro}. Vide si les données n'ont pas de clé 'accn'.
+    """
+    lignes = []
+    for concepts, _ in INDICATEURS.values():
+        for concept in concepts:
+            valeurs = us_gaap.get(concept, {}).get("units", {}).get("USD", [])
+            lignes += [v for v in valeurs if v.get("form") == "10-K" and v.get("accn")]
+    resultat = {}
+    for v in sorted(lignes, key=lambda v: v["filed"], reverse=True):
+        resultat[v["end"]] = v["accn"]  # le plus ancien écrit en dernier l'emporte
+    return resultat
+
+
 def construire_silver(data):
     """Construit le tableau annuel d'une entreprise à partir d'une réponse SEC."""
     us_gaap = data["facts"].get("us-gaap", {})
@@ -130,6 +148,7 @@ def construire_silver(data):
     # On ne garde que les exercices où le CA ou le résultat net est connu : les
     # bilans seuls (date de fin d'un exercice précédent) n'apportent rien ici.
     df = df.dropna(subset=["chiffre_affaires", "resultat_net"], how="all")
+    df["accession"] = df["date_fin"].map(accessions_annuelles(us_gaap))
     df.insert(0, "annee", pd.to_datetime(df["date_fin"]).dt.year)
     df.insert(0, "entreprise", data["entityName"])
     df.insert(0, "cik", int(data["cik"]))
