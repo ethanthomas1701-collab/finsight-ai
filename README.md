@@ -4,6 +4,12 @@ Plateforme d'analyse financière de grandes entreprises cotées, construite à p
 
 > **Projet pédagogique.** Les indicateurs présentés ne constituent pas un conseil en investissement.
 
+## Le site web
+
+Les tableaux de ce pipeline alimentent aussi un site (Next.js, Cloudflare Workers, Supabase) : fiches sur 40 entreprises, signaux de risque et comparateur.
+
+**[finsight-web.finsight-labs.workers.dev](https://finsight-web.finsight-labs.workers.dev)**
+
 ## Ce que fait le projet
 
 - **Collecte** :
