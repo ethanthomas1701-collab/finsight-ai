@@ -15,6 +15,7 @@ Deux mesures :
 Lancement, depuis la racine du dépôt :
     python -m assistant.evaluation_lecteur --recherche            # sans modèle, instantané
     python -m assistant.evaluation_lecteur --recherche --corpus   # idem, sur les six rapports à la fois
+    python -m assistant.evaluation_lecteur --recherche --methode=hybride   # bm25 | semantique | hybride (Ollama + bge-m3)
     python -m assistant.evaluation_lecteur                        # complet (Ollama lancé)
     python -m assistant.evaluation_lecteur --reprendre            # reprend après une coupure
 
@@ -115,15 +116,25 @@ def _a_poser(q, corpus, portee):
     return bool(societes_citees(q["question"], corpus))
 
 
-def evaluer_recherche(passages=None, questions=None, portee="rapport"):
+def _moteur_recherche(methode):
+    """Fonction de recherche : « bm25 » (mots-clés), « semantique » (embeddings) ou « hybride » (les deux)."""
+    if methode == "bm25":
+        return rechercher
+    from assistant import recherche_semantique
+    return {"semantique": recherche_semantique.rechercher_semantique,
+            "hybride": recherche_semantique.rechercher_hybride}[methode]
+
+
+def evaluer_recherche(passages=None, questions=None, portee="rapport", methode="bm25"):
     """Recherche seule : le bon texte figure-t-il dans les passages retrouvés ?"""
     corpus = passages if passages is not None else charger_corpus_evaluation()
+    moteur = _moteur_recherche(methode)
     lignes = []
     for q in questions if questions is not None else charger_questions():
         if q["type"] == "refus" or not _a_poser(q, corpus, portee):
             continue
         retenus = restreindre(q["question"], _passages_pour(q, corpus, portee))
-        extraits = rechercher(q["question"], retenus)
+        extraits = moteur(q["question"], retenus)
         rang = next((r for r, p in enumerate(extraits, 1)
                      if any(a in p["texte"].lower() for a in _acceptables(q))), None)
         lignes.append({**q, "reussi": rang is not None, "rang": rang})
@@ -177,10 +188,11 @@ def main():
     args = sys.argv[1:]
     recherche_seule = "--recherche" in args
     portee = "corpus" if "--corpus" in args else "rapport"
-    suffixe = "_corpus" if portee == "corpus" else ""
+    methode = next((a.split("=", 1)[1] for a in args if a.startswith("--methode=")), "bm25")
+    suffixe = ("_corpus" if portee == "corpus" else "") + ("" if methode == "bm25" else f"_{methode}")
     DOSSIER.mkdir(parents=True, exist_ok=True)
     if recherche_seule:
-        lignes = evaluer_recherche(portee=portee)
+        lignes = evaluer_recherche(portee=portee, methode=methode)
     else:
         # Sauvegarde après chaque question : --reprendre repart de là où une coupure s'est produite.
         partiel = DOSSIER / f"evaluation_lecteur{suffixe}.partiel.json"

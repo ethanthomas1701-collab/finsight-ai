@@ -185,3 +185,33 @@ def test_nombre_present_tolere_le_format_mais_pas_l_erreur():
     assert not nombre_present("Capitaux propres : 68,949 millions d'euros.", "68 949")  # faux ordre de grandeur
     assert not nombre_present("Le total est de 20 443 millions.", "41 182")
     assert not nombre_present("Information absente du rapport.", "80 807")
+
+
+def test_reclassement_semantique_et_hybride_avec_embedder_factice(tmp_path):
+    import numpy as np
+    from assistant.recherche_semantique import CacheVecteurs, rechercher_hybride, rechercher_semantique
+    passages = [
+        {"id": 0, "societe": "x", "section": "Bilan", "texte": "Le total de l'actif atteint 24 322 millions d'euros."},
+        {"id": 1, "societe": "x", "section": "Marques", "texte": "Les boutiques de l'actif réseau ouvrent à Tokyo."},
+        {"id": 2, "societe": "x", "section": "Divers", "texte": "Rien de particulier pour l'actif."},
+    ]
+    appels = []
+
+    def embedder(textes):  # vecteur factice : proche de [1, 0] si le texte parle de « total »
+        appels.append(len(textes))
+        return [[1.0, 0.1] if "total" in t else [0.1, 1.0] for t in textes]
+
+    cache = CacheVecteurs(tmp_path / "cache.npz", embedder=embedder)
+    sem = rechercher_semantique("Quel est le total de l'actif ?", passages, k=2, cache=cache, embedder=embedder)
+    assert sem[0]["id"] == 0 and len(sem) == 2
+    hyb = rechercher_hybride("Quel est le total de l'actif ?", passages, k=2, cache=cache, embedder=embedder)
+    assert hyb[0]["id"] == 0
+    assert (tmp_path / "cache.npz").exists()
+    # les vecteurs des passages ne sont calculés qu'une fois : seuls les appels pour la question reviennent
+    assert sum(1 for n in appels if n == 3) == 1
+
+
+def test_reclassement_sans_candidat_ne_renvoie_rien(tmp_path):
+    from assistant.recherche_semantique import CacheVecteurs, rechercher_semantique
+    cache = CacheVecteurs(tmp_path / "c.npz", embedder=lambda t: [[1.0, 0.0]] * len(t))
+    assert rechercher_semantique("zzz", [{"id": 0, "section": "a", "texte": "b"}], cache=cache) == []

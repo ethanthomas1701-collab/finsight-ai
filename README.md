@@ -102,6 +102,7 @@ python -m assistant.lecteur_rapport "Quel est le résultat net part du Groupe de
 
 # 3. Mesurer
 python -m assistant.evaluation_lecteur --recherche   # recherche seule, sans modèle, instantané
+python -m assistant.evaluation_lecteur --recherche --methode=hybride   # avec embeddings (ollama pull bge-m3)
 python -m assistant.evaluation_lecteur               # réponses complètes (environ 15 à 30 minutes)
 ```
 
@@ -120,7 +121,15 @@ python -m assistant.evaluation_lecteur               # réponses complètes (env
 | Réponses complètes avec qwen2.5:3b | **50 sur 66** (chiffres 26/40, segments 5/5, texte 13/15, refus 6/6) |
 | Par société | LVMH 33/40, Hermès 6/6, L'Oréal 4/5, Danone 4/6, Kering 2/4, TotalEnergies 1/5 |
 
-Les 6 refus sur 6 sont réussis : le lecteur n'invente pas de réponse hors du rapport. Les échecs viennent surtout du petit modèle, qui prend parfois un nombre voisin dans un tableau (un autre exercice, un sous-total) ou ne trouve pas un chiffre présent dans les passages. La comparaison avec un modèle plus grand et avec une recherche par embeddings est la suite prévue.
+Les 6 refus sur 6 sont réussis : le lecteur n'invente pas de réponse hors du rapport. Les échecs viennent surtout du petit modèle, qui prend parfois un nombre voisin dans un tableau (un autre exercice, un sous-total) ou ne trouve pas un chiffre présent dans les passages. **BM25 contre embeddings** (étape 3, testée le 22 décembre 2026). Un embedding résume le sens d'un texte en une liste de nombres, ce qui permet de retrouver un passage même sans mot en commun avec la question. Le modèle `bge-m3` (multilingue, local avec Ollama) met environ 2 secondes par passage sur un processeur sans carte graphique : embarquer les 10 000 passages prendrait des heures. Les embeddings reclassent donc les 30 meilleurs candidats de BM25 (`assistant/recherche_semantique.py`, `--methode=semantique|hybride`).
+
+| Recherche (60 questions, 6 passages retenus) | Bon passage dans les 6 | En première position |
+|---|---|---|
+| BM25 (mots-clés) | **53** | 28 |
+| Sens seul (embeddings) | 47 | 29 |
+| Hybride (BM25 et sens, fusion par rangs) | 48 | **36** |
+
+Les embeddings placent le bon passage en tête plus souvent, mais en font sortir d'autres des 6 passages envoyés au modèle : ils n'améliorent pas ce qui compte ici. Une combinaison (les 2 ou 3 premiers de l'hybride, complétés par BM25) donne 51. **BM25 reste la méthode retenue.** La comparaison avec un modèle de rédaction plus grand est la suite prévue.
 
 ## Tests
 
@@ -141,7 +150,7 @@ Les tests ne font aucun appel réseau : les données de la SEC et de l'AMF sont 
 | `run_pipeline.py` | Collecte et couche silver pour les sociétés américaines |
 | `run_esef.py` | Collecte et couche silver pour les sociétés du CAC 40 |
 | `app.py` | Interface Streamlit |
-| `tests/` | Tests `pytest` (114 tests) |
+| `tests/` | Tests `pytest` (116 tests) |
 | `donnees_publiques/` | Tableaux finaux publiés avec le site, et taux de change BCE |
 
 ## Choix techniques
@@ -176,7 +185,8 @@ Les tests ne font aucun appel réseau : les données de la SEC et de l'AMF sont 
 - [x] Conversion dollar / euro avec choix de la devise
 - [ ] Option assistant avec un modèle Claude payant
 - [x] Lecteur de rapports annuels sur 6 sociétés, évalué sur 66 questions
-- [ ] Lecteur : plus de rapports, recherche par embeddings, comparaison avec un modèle plus grand
+- [x] Lecteur : recherche par embeddings comparée à BM25 (non retenue : 48 contre 53 sur 60)
+- [ ] Lecteur : comparaison avec un modèle de rédaction plus grand (Claude Haiku)
 - [ ] Vérification des ISIN et de la composition du CAC 40 sur Euronext
 - [ ] Démonstration vidéo et déploiement public
 
