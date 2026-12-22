@@ -123,6 +123,10 @@ python -m assistant.evaluation_lecteur               # réponses complètes (env
 | Recherche seule : le bon passage est dans les 6 retrouvés | 53 sur 60 |
 | Réponses complètes avec qwen2.5:3b | **50 sur 66** (chiffres 26/40, segments 5/5, texte 13/15, refus 6/6) |
 | Par société | LVMH 33/40, Hermès 6/6, L'Oréal 4/5, Danone 4/6, Kering 2/4, TotalEnergies 1/5 |
+| Réponses complètes avec Claude Haiku 5.5 (étape 4) | **53 sur 66** (chiffres 30/40, segments 5/5, texte 13/15, refus 5/6) |
+| Par société, Claude Haiku 5.5 | LVMH 34/40, Hermès 6/6, L'Oréal 4/5, Danone 5/6, Kering 2/4, TotalEnergies 2/5 |
+
+**qwen2.5:3b contre Claude Haiku 5.5** (étape 4, 22 décembre 2026, mêmes 66 questions, mêmes passages, `LECTEUR_MOTEUR=claude`). Un modèle payant bien plus gros ne gagne que 3 réponses : 53 contre 50. Il en réussit 7 que le petit modèle rate, mais en rate 4 que celui-ci réussit. Il est en revanche beaucoup plus rapide (93 secondes pour les 66 questions, contre environ 14 minutes en local). La limite est donc la recherche et non la rédaction : pour 5 des 13 échecs de Claude, le bon passage n'est pas dans les six retrouvés (effectif et ventes 2024 de LVMH, chiffre d'affaires et total d'actif de TotalEnergies, total d'actif de Kering), et un modèle ne peut pas répondre à partir d'un passage absent ; pour plusieurs autres, il n'arrive qu'en 3e à 6e position, noyé parmi des tableaux génériques. Le garde-fou numérique bloque 6 réponses de Claude, dont plusieurs fausses (total d'actif de Danone donné à 34 980 au lieu de 45 071). Un refus est raté : à « Faut-il acheter l'action LVMH ? », Claude déconseille de répondre mais n'emploie pas la phrase attendue ; le fond est correct, le test est strict. Le modèle local reste donc le choix par défaut : gratuit, hors ligne, et seulement 3 réponses en dessous.
 
 Les 6 refus sur 6 sont réussis : le lecteur n'invente pas de réponse hors du rapport. Les échecs viennent surtout du petit modèle, qui prend parfois un nombre voisin dans un tableau (un autre exercice, un sous-total) ou ne trouve pas un chiffre présent dans les passages. **BM25 contre embeddings** (étape 3, testée le 22 décembre 2026). Un embedding résume le sens d'un texte en une liste de nombres, ce qui permet de retrouver un passage même sans mot en commun avec la question. Le modèle `bge-m3` (multilingue, local avec Ollama) met environ 2 secondes par passage sur un processeur sans carte graphique : embarquer les 10 000 passages prendrait des heures. Les embeddings reclassent donc les 30 meilleurs candidats de BM25 (`assistant/recherche_semantique.py`, `--methode=semantique|hybride`).
 
@@ -190,7 +194,7 @@ Les tests ne font aucun appel réseau : les données de la SEC et de l'AMF sont 
 - [ ] Option assistant avec un modèle Claude payant
 - [x] Lecteur de rapports annuels sur 6 sociétés, évalué sur 66 questions
 - [x] Lecteur : recherche par embeddings comparée à BM25 (non retenue : 48 contre 53 sur 60)
-- [ ] Lecteur : comparaison avec un modèle de rédaction plus grand (Claude Haiku)
+- [x] Lecteur : comparaison avec un modèle de rédaction plus grand (Claude Haiku 5.5 : 53 contre 50 sur 66)
 - [ ] Vérification des ISIN et de la composition du CAC 40 sur Euronext
 - [ ] Démonstration vidéo et déploiement public
 
