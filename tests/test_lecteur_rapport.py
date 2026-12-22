@@ -215,3 +215,24 @@ def test_reclassement_sans_candidat_ne_renvoie_rien(tmp_path):
     from assistant.recherche_semantique import CacheVecteurs, rechercher_semantique
     cache = CacheVecteurs(tmp_path / "c.npz", embedder=lambda t: [[1.0, 0.0]] * len(t))
     assert rechercher_semantique("zzz", [{"id": 0, "section": "a", "texte": "b"}], cache=cache) == []
+
+
+def test_repondre_avec_extraits_renvoie_la_reponse_et_les_passages():
+    from assistant.lecteur_rapport import repondre_avec_extraits
+    passages = [
+        {"id": 0, "societe": "a", "societe_nom": "Alpha", "alias": ["alpha"], "section": "Résultats",
+         "texte": "Le chiffre d'affaires d'Alpha atteint 1 200 millions d'euros."},
+        {"id": 1, "societe": "b", "societe_nom": "Beta", "alias": ["beta"], "section": "Résultats",
+         "texte": "Le chiffre d'affaires de Beta atteint 3 400 millions d'euros."},
+    ]
+    vu = {}
+
+    def faux_modele(prompt):
+        vu["prompt"] = prompt
+        return "Le chiffre d'affaires est de 1 200 millions d'euros."
+
+    resultat = repondre_avec_extraits("Quel est le chiffre d'affaires d'Alpha ?", passages, appel=faux_modele)
+    assert "1 200" in resultat["reponse"]
+    assert [e["societe"] for e in resultat["extraits"]] == ["a"]          # seul le rapport d'Alpha est interrogé
+    assert "3 400" not in vu["prompt"]
+    assert resultat["sources"]

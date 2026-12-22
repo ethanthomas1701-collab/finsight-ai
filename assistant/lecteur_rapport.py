@@ -380,6 +380,13 @@ def repondre(question, passages, appel=None):
     return {"reponse": reponse, "sources": sections_sources(reponse, extraits)}
 
 
+def repondre_avec_extraits(question, passages, appel=None):
+    """Comme `repondre`, avec en plus les passages retrouvés (`extraits`) pour les montrer à l'utilisateur."""
+    retenus = restreindre(question, passages)
+    resultat = repondre(question, retenus, appel)
+    return {**resultat, "extraits": rechercher(question, retenus)}
+
+
 def charger_passages(cache):
     return json.loads(Path(cache).read_text(encoding="utf-8"))
 

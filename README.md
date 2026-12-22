@@ -100,7 +100,10 @@ python -m assistant.construire_rapports --tout
 # 2. Poser une question (Ollama lancé ; nommer la société dans la question)
 python -m assistant.lecteur_rapport "Quel est le résultat net part du Groupe de Danone en 2025 ?"
 
-# 3. Mesurer
+# 3. Interface (locale, Ollama lancé) : choix de la société, exemples, passages retrouvés
+streamlit run app_lecteur.py
+
+# 4. Mesurer
 python -m assistant.evaluation_lecteur --recherche   # recherche seule, sans modèle, instantané
 python -m assistant.evaluation_lecteur --recherche --methode=hybride   # avec embeddings (ollama pull bge-m3)
 python -m assistant.evaluation_lecteur               # réponses complètes (environ 15 à 30 minutes)
@@ -149,8 +152,9 @@ Les tests ne font aucun appel réseau : les données de la SEC et de l'AMF sont 
 | `assistant/` | Requêtes autorisées, assistant (modèle local ou repli sans modèle), lecteur de rapports annuels et son évaluation |
 | `run_pipeline.py` | Collecte et couche silver pour les sociétés américaines |
 | `run_esef.py` | Collecte et couche silver pour les sociétés du CAC 40 |
-| `app.py` | Interface Streamlit |
-| `tests/` | Tests `pytest` (116 tests) |
+| `app.py` | Interface Streamlit des indicateurs |
+| `app_lecteur.py` | Interface Streamlit du lecteur de rapports (locale) |
+| `tests/` | Tests `pytest` (117 tests) |
 | `donnees_publiques/` | Tableaux finaux publiés avec le site, et taux de change BCE |
 
 ## Choix techniques
