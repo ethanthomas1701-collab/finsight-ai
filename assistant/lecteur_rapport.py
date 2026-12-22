@@ -159,27 +159,81 @@ def _jetons(texte):
     return [m for m in re.findall(r"[a-z0-9]+", sans_accents) if m not in MOTS_VIDES and len(m) > 1]
 
 
-def rechercher(question, passages, k=NOMBRE_PASSAGES):
-    """Classe les passages par BM25 pour la question ; renvoie les k meilleurs avec leur score."""
-    termes = set(_jetons(question))
+# Synonymes comptables : un rapport dit « ventes » (LVMH) là où la question dit « chiffre d'affaires ».
+SYNONYMES = {
+    "affaires": ("ventes", "revenus"), "ventes": ("affaires",),
+    "collaborateurs": ("effectif", "salaries"), "effectif": ("collaborateurs", "salaries"),
+    "benefice": ("resultat",), "dividende": ("dividendes",),
+}
+# Une question qui demande un montant a sa réponse dans un tableau : les passages riches en nombres montent.
+_RE_QUESTION_CHIFFREE = re.compile(
+    r"\b(combien|montant|total|chiffre|r[ée]sultat|quel(le)?s? (est|sont|[ée]taient)|nombre)\b", re.I)
+_RE_NOMBRE_ISOLE = re.compile(r"[\(\-]?\d[\d.,]*\)?")
+POIDS_NOMBRES = 1.0
+POIDS_BIGRAMME = 1.5
+
+
+def _bigrammes(jetons):
+    return [a + "_" + b for a, b in zip(jetons, jetons[1:])]
+
+
+def _densite_nombres(texte):
+    mots = texte.split()
+    return sum(1 for m in mots if _RE_NOMBRE_ISOLE.fullmatch(m)) / max(1, len(mots))
+
+
+def recherche_amelioree_par_defaut():
+    """Vrai si LECTEUR_RECHERCHE=amelioree. Par défaut le BM25 simple : mesuré le 23 décembre 2026, la recherche
+    améliorée retrouve mieux le bon passage (53 -> 57 sur 60) mais qwen2.5:3b répond moins bien (46/66 contre 50/66)."""
+    import os
+
+    return os.environ.get("LECTEUR_RECHERCHE", "simple").lower() in ("amelioree", "ameliore", "améliorée")
+
+
+def rechercher(question, passages, k=NOMBRE_PASSAGES, ameliore=None):
+    """Classe les passages par BM25 pour la question ; renvoie les k meilleurs avec leur score.
+
+    `ameliore=False` (défaut) donne le BM25 simple (mots seuls). `ameliore=True`, ou LECTEUR_RECHERCHE=amelioree,
+    ajoute trois choses : paires de mots voisins (« total actif »), synonymes comptables, et priorité aux passages
+    riches en nombres quand la question demande un montant.
+    """
+    if ameliore is None:
+        ameliore = recherche_amelioree_par_defaut()
+    jetons_question = _jetons(question)
+    termes = set(jetons_question)
     if not termes or not passages:
         return []
+    paires = set()
+    if ameliore:
+        for t in list(termes):
+            termes.update(SYNONYMES.get(t, ()))
+        paires = set(_bigrammes(jetons_question))
     # Le titre de section compte double : « Facteurs de risques » doit peser plus qu'un mot isolé.
-    docs = [_jetons(p["texte"]) + 2 * _jetons(p["section"]) for p in passages]
+    docs = []
+    for p in passages:
+        texte, section = _jetons(p["texte"]), _jetons(p["section"])
+        doc = texte + 2 * section
+        if ameliore:
+            doc += _bigrammes(texte) + 2 * _bigrammes(section)
+        docs.append(doc)
     n = len(docs)
     longueur_moyenne = sum(len(d) for d in docs) / n
     freq_doc = [Counter(d) for d in docs]
     df = Counter(t for d in docs for t in set(d))
     k1, b = 1.5, 0.75
+    question_chiffree = ameliore and bool(_RE_QUESTION_CHIFFREE.search(question))
     scores = []
     for i, freq in enumerate(freq_doc):
         s = 0.0
-        for t in termes:
+        for t in termes | paires:
             if t not in freq:
                 continue
             idf = math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5))
             f = freq[t]
-            s += idf * f * (k1 + 1) / (f + k1 * (1 - b + b * len(docs[i]) / longueur_moyenne))
+            poids = POIDS_BIGRAMME if t in paires and t not in termes else 1.0
+            s += poids * idf * f * (k1 + 1) / (f + k1 * (1 - b + b * len(docs[i]) / longueur_moyenne))
+        if question_chiffree and s > 0:
+            s *= 1 + POIDS_NOMBRES * min(1.0, _densite_nombres(passages[i]["texte"]) / 0.5)
         scores.append(s)
     classes = sorted(range(n), key=lambda i: scores[i], reverse=True)
     return [dict(passages[i], score=scores[i]) for i in classes[:k] if scores[i] > 0]

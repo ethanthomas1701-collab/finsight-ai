@@ -1,0 +1,92 @@
+[
+ {
+  "id": "c01",
+  "type": "chiffre",
+  "question": "Quelle est la dette financière nette de LVMH fin 2025 ?",
+  "attendu": "6 857",
+  "variantes": [],
+  "section": null,
+  "rapport": "lvmh"
+ },
+ {
+  "id": "c02",
+  "type": "chiffre",
+  "question": "Quel est le résultat opérationnel courant de LVMH en 2025 ?",
+  "attendu": "17 755",
+  "variantes": [],
+  "section": null,
+  "rapport": "lvmh"
+ },
+ {
+  "id": "c03",
+  "type": "chiffre",
+  "question": "Quel est le taux de marge opérationnelle de LVMH en 2025 ?",
+  "attendu": "22,0",
+  "variantes": [],
+  "section": null,
+  "rapport": "lvmh"
+ },
+ {
+  "id": "c04",
+  "type": "chiffre",
+  "question": "Quel est le résultat opérationnel courant d'Hermès en 2025 ?",
+  "attendu": "6 569",
+  "variantes": [],
+  "section": null,
+  "rapport": "hermes"
+ },
+ {
+  "id": "c05",
+  "type": "chiffre",
+  "question": "Quel est le résultat opérationnel de L'Oréal en 2025 ?",
+  "attendu": "8 386,5",
+  "variantes": [],
+  "section": null,
+  "rapport": "loreal"
+ },
+ {
+  "id": "c06",
+  "type": "chiffre",
+  "question": "Quel est le coût de l'endettement financier net de L'Oréal en 2025 ?",
+  "attendu": "198",
+  "variantes": [],
+  "section": null,
+  "rapport": "loreal"
+ },
+ {
+  "id": "c07",
+  "type": "chiffre",
+  "question": "Quel est l'endettement financier net de Kering fin 2025 ?",
+  "attendu": "8 039",
+  "variantes": [],
+  "section": null,
+  "rapport": "kering"
+ },
+ {
+  "id": "c08",
+  "type": "chiffre",
+  "question": "Quel est le résultat opérationnel courant de Kering en 2025 ?",
+  "attendu": "1 631",
+  "variantes": [],
+  "section": null,
+  "rapport": "kering"
+ },
+ {
+  "id": "c09",
+  "type": "chiffre",
+  "question": "Quel dividende par action Danone a-t-il approuvé au titre de l'exercice 2024 ?",
+  "attendu": "2,15",
+  "variantes": [],
+  "section": null,
+  "rapport": "danone"
+ },
+ {
+  "id": "c10",
+  "type": "chiffre",
+  "question": "Quel est le résultat opérationnel net ajusté de l'Exploration-Production de TotalEnergies en 2025 ?",
+  "attendu": "8 399",
+  "variantes": [],
+  "section": null,
+  "rapport": "totalenergies"
+ }
+]

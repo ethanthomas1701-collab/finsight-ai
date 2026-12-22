@@ -18,6 +18,7 @@ Lancement, depuis la racine du dépôt :
     python -m assistant.evaluation_lecteur --recherche --methode=hybride   # bm25 | semantique | hybride (Ollama + bge-m3)
     python -m assistant.evaluation_lecteur                        # complet (Ollama lancé)
     python -m assistant.evaluation_lecteur --reprendre            # reprend après une coupure
+    python -m assistant.evaluation_lecteur --recherche --questions=assistant/questions_controle.json   # jeu de contrôle
 
 Une question « refus » est réussie si le lecteur répond « Information absente du rapport. »
 (pour la recherche seule, elle n'est pas comptée : il n'y a rien à retrouver).
@@ -189,10 +190,13 @@ def main():
     recherche_seule = "--recherche" in args
     portee = "corpus" if "--corpus" in args else "rapport"
     methode = next((a.split("=", 1)[1] for a in args if a.startswith("--methode=")), "bm25")
-    suffixe = ("_corpus" if portee == "corpus" else "") + ("" if methode == "bm25" else f"_{methode}")
+    chemin = next((a.split("=", 1)[1] for a in args if a.startswith("--questions=")), None)
+    questions = charger_questions(chemin) if chemin else None
+    suffixe = (("_corpus" if portee == "corpus" else "") + ("" if methode == "bm25" else f"_{methode}")
+               + (f"_{Path(chemin).stem}" if chemin else ""))
     DOSSIER.mkdir(parents=True, exist_ok=True)
     if recherche_seule:
-        lignes = evaluer_recherche(portee=portee, methode=methode)
+        lignes = evaluer_recherche(questions=questions, portee=portee, methode=methode)
     else:
         # Sauvegarde après chaque question : --reprendre repart de là où une coupure s'est produite.
         partiel = DOSSIER / f"evaluation_lecteur{suffixe}.partiel.json"
@@ -203,7 +207,7 @@ def main():
             cumul.append(ligne)
             partiel.write_text(json.dumps(cumul, ensure_ascii=False), encoding="utf-8")
 
-        lignes = evaluer(portee=portee, deja=faites, apres=sauver)
+        lignes = evaluer(questions=questions, portee=portee, deja=faites, apres=sauver)
         partiel.unlink(missing_ok=True)
     for l in lignes:
         statut = "OK " if l["reussi"] else "KO "

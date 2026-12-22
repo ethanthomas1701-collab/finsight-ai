@@ -265,3 +265,43 @@ def test_appeler_claude_n_envoie_ni_temperature_ni_reflexion(monkeypatch):
 
     monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=lambda: Refus()))
     assert L.appeler_claude("question") == L.REFUS_MODELE
+
+
+# --- Recherche améliorée (22 décembre 2026) : synonymes, paires de mots, passages riches en nombres ---
+
+def test_synonyme_chiffre_d_affaires_retrouve_les_ventes():
+    passages = [
+        {"id": 0, "section": "Gouvernance", "texte": "Le conseil se réunit quatre fois par an."},
+        {"id": 1, "section": "Compte de résultat", "texte": "Ventes 80 807 84 683 86 153"},
+    ]
+    assert rechercher("Quel est le chiffre d'affaires ?", passages, k=1, ameliore=True)[0]["id"] == 1
+    assert rechercher("Quel est le chiffre d'affaires ?", passages, k=1, ameliore=False) == []
+
+
+def test_question_chiffree_prefere_le_tableau_au_texte():
+    prose = "Le total de l'actif est commenté dans le rapport de gestion avec de nombreux détails sur le bilan."
+    tableau = "Total actif 41 182 43 346 Total passif 25 000 26 100 Bilan 2025 2024"
+    passages = [{"id": 0, "section": "Bilan", "texte": prose}, {"id": 1, "section": "Bilan", "texte": tableau}]
+    assert rechercher("Quel est le total de l'actif ?", passages, k=1, ameliore=True)[0]["id"] == 1
+
+
+def test_question_de_texte_n_est_pas_biaisee_vers_les_nombres():
+    prose = "Le directeur général est Antoine de Saint-Affrique depuis 2021."
+    tableau = "Directeur 1 2 3 4 5 6 7 8 9 10 11 12 13 14"
+    passages = [{"id": 0, "section": "Gouvernance", "texte": prose}, {"id": 1, "section": "Autre", "texte": tableau}]
+    # « Qui est… » ne demande pas un montant : le passage rempli de nombres ne reçoit aucune priorité.
+    assert rechercher("Qui est le directeur général ?", passages, k=1, ameliore=True)[0]["id"] == 0
+
+
+def test_paire_de_mots_voisins_pese_plus_que_deux_mots_separes():
+    proche = {"id": 0, "section": "Bilan", "texte": "Le total actif atteint un niveau stable pour le groupe."}
+    separes = {"id": 1, "section": "Bilan", "texte": "Le total des charges et l'actif immobilisé sont détaillés ici."}
+    assert rechercher("total actif", [separes, proche], k=1, ameliore=True)[0]["id"] == 0
+
+
+def test_recherche_simple_par_defaut_et_option_par_variable(monkeypatch):
+    from assistant.lecteur_rapport import recherche_amelioree_par_defaut
+    monkeypatch.delenv("LECTEUR_RECHERCHE", raising=False)
+    assert recherche_amelioree_par_defaut() is False
+    monkeypatch.setenv("LECTEUR_RECHERCHE", "amelioree")
+    assert recherche_amelioree_par_defaut() is True
