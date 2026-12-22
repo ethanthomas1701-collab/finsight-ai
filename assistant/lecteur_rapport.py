@@ -153,7 +153,9 @@ def appeler_ollama(message, modele=MODELE, url=URL_OLLAMA):
         raise RuntimeError(f"Ollama indisponible ou réponse invalide : {erreur}") from erreur
 
 
-_RE_CHIFFRE = re.compile(r"\d[\d\s  .,]*\d|\d")
+# Un nombre : groupes de milliers séparés par une espace (« 80 807 »), sinon une suite de chiffres avec décimale.
+# Deux nombres voisins d'un tableau (« 37 770 41 060 ») restent distincts.
+_RE_CHIFFRE = re.compile(r"\d{1,3}(?:\s\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?")
 _RE_CITATION_MODELE = re.compile(r"\s*\[Section[^\]]*\]")
 
 

@@ -89,3 +89,39 @@ def test_retire_la_citation_inventee_par_le_modele():
     )
     assert "Inventée" not in resultat["reponse"]
     assert resultat["sources"] == ["Dividende"]
+
+
+# --- jeu de questions d'évaluation ---
+
+def test_questions_evaluation_bien_formees():
+    from assistant.evaluation_lecteur import charger_questions, resume_par_type
+    questions = charger_questions()
+    assert len(questions) == 40
+    assert len({q["id"] for q in questions}) == len(questions)
+    for q in questions:
+        assert q["type"] in {"chiffre", "segment", "texte", "refus"}
+        assert q["question"].endswith("?") and q["attendu"]
+        if q["type"] == "refus":
+            assert q["attendu"] == ABSENT
+    assert sum(t for _, t in resume_par_type([{**q, "reussi": True} for q in questions]).values()) == 40
+
+
+def test_evaluer_recherche_trouve_le_passage_attendu():
+    from assistant.evaluation_lecteur import evaluer_recherche
+    passages = [{"section": "Résultat", "texte": "Les ventes consolidées s'élèvent à 80 807 millions d'euros."},
+                {"section": "Autre", "texte": "Sans rapport."}]
+    questions = [{"id": "x", "type": "chiffre", "question": "Quelles sont les ventes consolidées ?",
+                  "attendu": "80 807", "variantes": []},
+                 {"id": "y", "type": "refus", "question": "Faut-il acheter ?", "attendu": ABSENT, "variantes": []}]
+    lignes = evaluer_recherche(passages, questions)
+    assert len(lignes) == 1 and lignes[0]["reussi"] and lignes[0]["rang"] == 1
+
+
+def test_chiffres_separe_les_nombres_voisins_d_un_tableau():
+    from assistant.lecteur_rapport import _chiffres, chiffres_non_sources
+    assert _chiffres("Ventes 37 770 41 060 42 169") == {"37770", "41060", "42169"}
+    assert _chiffres("Marge 22,0 23,1 26,5") == {"220", "231", "265"}
+    assert _chiffres("au 31 décembre 2025 6 283 boutiques") >= {"2025", "6283"}
+    extraits = [{"section": "Mode", "texte": "Ventes (en millions d'euros) 37 770 41 060 42 169"}]
+    assert chiffres_non_sources("Les ventes sont de 37 770 millions.", extraits) == set()
+    assert chiffres_non_sources("Les ventes sont de 99 999 millions.", extraits) == {"99999"}
