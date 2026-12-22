@@ -40,10 +40,56 @@ _RE_SCRIPT = re.compile(r"<(script|style)\b.*?</\1>", re.S | re.I)
 _RE_GRAS = re.compile(r"<span[^>]*font-weight:\s*(?:600|700|bold)[^>]*>(.*?)</span>", re.S | re.I)
 
 
-def _est_titre(attributs, contenu, texte):
-    """Vrai si le bloc est court et entièrement en gras (titre de section ESEF)."""
+# Rapports exportés d'un logiciel de mise en page (Kering, Danone) : ni balise de titre ni gras sur le bloc,
+# seulement des classes CSS « charStyle-xxx ». Un titre est alors un bloc court dont la police est
+# nettement plus grande que celle du texte courant.
+_RE_CLASSE_STYLE = re.compile(r"charStyle-[\w-]+")
+_RE_REGLE_STYLE = re.compile(r"\.(charStyle-[\w-]+)\s*\{([^}]*)\}")
+_RE_TAILLE = re.compile(r"font-size:\s*([\d.]+)pt")
+RATIO_TITRE = 1.25
+
+
+def tailles_de_police(xhtml):
+    """({classe: taille en pt}, taille du texte courant) d'après les règles CSS du document.
+
+    Le texte courant est la taille la plus utilisée (médiane pondérée par le nombre d'emplois).
+    Sans règle `charStyle`, renvoie ({}, 0) : la détection par taille est alors désactivée.
+    """
+    css = " ".join(re.findall(r"<style[^>]*>(.*?)</style>", xhtml, re.S | re.I))
+    tailles = {}
+    for classe, corps in _RE_REGLE_STYLE.findall(css):
+        m = _RE_TAILLE.search(corps)
+        if m:
+            tailles[classe] = float(m.group(1))
+    if not tailles:
+        return {}, 0.0
+    emplois = Counter(_RE_CLASSE_STYLE.findall(_RE_SCRIPT.sub(" ", xhtml)))
+    pondere = sorted((tailles[c], n) for c, n in emplois.items() if c in tailles)
+    total = sum(n for _, n in pondere)
+    cumul = 0
+    for taille, n in pondere:
+        cumul += n
+        if cumul >= total / 2:
+            return tailles, taille
+    return tailles, 0.0
+
+
+def _est_titre_par_taille(contenu, texte, styles):
+    tailles, courant = styles
+    if not courant or len(texte) > 120 or len(texte) < 4:
+        return False
+    if sum(c.isalpha() for c in texte) < 0.5 * len(texte):
+        return False  # un chiffre ou un montant en gros caractères n'est pas un titre
+    classes = {tailles[c] for c in _RE_CLASSE_STYLE.findall(contenu) if c in tailles}
+    return bool(classes) and min(classes) >= RATIO_TITRE * courant
+
+
+def _est_titre(attributs, contenu, texte, styles=({}, 0.0)):
+    """Vrai si le bloc est un titre : court et en gras (ESEF), ou en grande police (rapports mis en page)."""
     if len(texte) > 120 or len(texte) < 4:
         return False
+    if _est_titre_par_taille(contenu, texte, styles):
+        return True
     if _RE_GRAS_STYLE.search(attributs):  # gras porté par le paragraphe lui-même
         return True
     if not _RE_GRAS.search(contenu):  # gras porté par des spans
@@ -57,19 +103,31 @@ def _texte_propre(brut):
     return re.sub(r"\s+", " ", texte.replace("\xa0", " ")).strip()
 
 
+# Une balise de titre h1-h6 peut être imbriquée dans un <div> : on découpe donc le document aux titres
+# avant de lire les blocs, sinon le <div> englobant avale le titre et la section n'est jamais détectée.
+_RE_TITRE_HN = re.compile(r"(<h[1-6]\b[^>]*>.*?</h[1-6]>)", re.S | re.I)
+
+
 def extraire_sections(xhtml):
     """Renvoie une liste de (section, texte) : chaque bloc de texte porte le titre qui le précède."""
+    styles = tailles_de_police(xhtml)
     xhtml = _RE_SCRIPT.sub(" ", xhtml)
     section = "Introduction"
     blocs = []
-    for balise, attributs, contenu in _RE_BLOC.findall(xhtml):
-        texte = _texte_propre(contenu)
-        if len(texte) < 3:
+    for fragment in _RE_TITRE_HN.split(xhtml):
+        if _RE_TITRE_HN.fullmatch(fragment):
+            titre = _texte_propre(fragment)
+            if len(titre) >= 3:
+                section = titre[:120]
             continue
-        if balise.lower().startswith("h") or _est_titre(attributs, contenu, texte):
-            section = texte[:120]
-            continue
-        blocs.append((section, texte))
+        for balise, attributs, contenu in _RE_BLOC.findall(fragment):
+            texte = _texte_propre(contenu)
+            if len(texte) < 3:
+                continue
+            if balise.lower().startswith("h") or _est_titre(attributs, contenu, texte, styles):
+                section = texte[:120]
+                continue
+            blocs.append((section, texte))
     return blocs
 
 
@@ -128,7 +186,10 @@ def rechercher(question, passages, k=NOMBRE_PASSAGES):
 
 
 def construire_prompt(question, extraits):
-    blocs = "\n\n".join(f"[Section : {e['section']}]\n{e['texte']}" for e in extraits)
+    plusieurs = len({e.get("societe") for e in extraits}) > 1  # le nom ne sert qu'à distinguer deux rapports
+    blocs = "\n\n".join(
+        (f"Rapport de {e['societe_nom']}\n" if plusieurs and e.get("societe_nom") else "")
+        + f"[Section : {e['section']}]\n{e['texte']}" for e in extraits)
     consignes = (
         "Tu réponds en français, à partir des extraits du rapport annuel ci-dessous, et uniquement à partir d'eux.\n"
         "Cite la section entre crochets à la fin de chaque affirmation, par exemple [Section : Résultats].\n"
@@ -164,12 +225,18 @@ def _chiffres(texte):
     return {re.sub(r"[\s  .,]", "", m) for m in _RE_CHIFFRE.findall(texte)}
 
 
+def _etiquette(passage):
+    """Section d'un passage, précédée du nom de la société quand le corpus en compte plusieurs."""
+    nom = passage.get("societe_nom")
+    return f"{nom} · {passage['section']}" if nom else passage["section"]
+
+
 def sections_sources(reponse, extraits):
     """Sections où figurent les chiffres de la réponse. La source est ainsi vérifiable, pas rédigée."""
     chiffres = _chiffres(reponse)
-    retenues = [e["section"] for e in extraits if chiffres & _chiffres(e["texte"])]
+    retenues = [_etiquette(e) for e in extraits if chiffres & _chiffres(e["texte"])]
     if not retenues:  # réponse sans chiffre : on cite les passages retenus par la recherche
-        retenues = [e["section"] for e in extraits]
+        retenues = [_etiquette(e) for e in extraits]
     return sorted(set(retenues))
 
 
@@ -269,6 +336,28 @@ def moteur_par_defaut():
     return appeler_ollama
 
 
+def _normaliser(texte):
+    sans_accents = unicodedata.normalize("NFKD", texte.lower())
+    sans_accents = "".join(c for c in sans_accents if not unicodedata.combining(c))
+    return " ".join(re.findall(r"[a-z0-9]+", sans_accents))
+
+
+def societes_citees(question, passages):
+    """Sociétés du corpus dont le nom (ou un alias) figure dans la question."""
+    q = f" {_normaliser(question)} "
+    return {p["societe"] for p in passages if "societe" in p
+            and any(f" {_normaliser(a)} " in q for a in p.get("alias", []))}
+
+
+def restreindre(question, passages):
+    """Corpus de plusieurs rapports : ne garde que celui de la société nommée dans la question.
+
+    Sans société nommée (ou sans corpus multiple), tous les passages restent en lice.
+    """
+    citees = societes_citees(question, passages)
+    return [p for p in passages if p.get("societe") in citees] if citees else passages
+
+
 def repondre(question, passages, appel=None):
     """Répond à la question à partir des passages. `appel` est injectable pour les tests.
 
@@ -276,6 +365,7 @@ def repondre(question, passages, appel=None):
     transmise comme si elle était vérifiée.
     """
     appel = appel or moteur_par_defaut()
+    passages = restreindre(question, passages)
     if appel is None:  # mode extractif : aucune rédaction, donc aucun risque d'invention
         return repondre_extractif(question, passages)
     extraits = rechercher(question, passages)
@@ -294,11 +384,27 @@ def charger_passages(cache):
     return json.loads(Path(cache).read_text(encoding="utf-8"))
 
 
+def charger_corpus(dossier="data/rapports", societes=None):
+    """Passages de tous les rapports de l'index (`construire_rapports`), chacun marqué de sa société."""
+    dossier = Path(dossier)
+    index = json.loads((dossier / "index.json").read_text(encoding="utf-8"))
+    passages = []
+    for slug, entree in index.items():
+        if societes is not None and slug not in societes:
+            continue
+        for passage in charger_passages(dossier / entree["fichier"]):
+            passages.append({**passage, "societe": slug, "societe_nom": entree["nom"], "alias": entree["alias"]})
+    return passages
+
+
 def main():
     if len(sys.argv) < 2:
-        print('Usage : python -m assistant.lecteur_rapport "votre question"')
+        print('Usage : python -m assistant.lecteur_rapport "votre question (nommez la société : Hermès, LVMH...)"')
         return
-    passages = charger_passages("data/rapports/lvmh-2025.json")
+    if Path("data/rapports/index.json").exists():  # plusieurs rapports : nommer la société dans la question
+        passages = charger_corpus()
+    else:
+        passages = charger_passages("data/rapports/lvmh-2025.json")
     resultat = repondre(" ".join(sys.argv[1:]), passages)
     print(resultat["reponse"])
     if resultat["sources"]:

@@ -89,6 +89,39 @@ python -m assistant.agent_local "Comment a évolué la marge nette d'Apple ?"
 
 **Site en ligne** : [finsight-ai-kk4oydvx53venocvf2ebsw.streamlit.app](https://finsight-ai-kk4oydvx53venocvf2ebsw.streamlit.app/). Il utilise les tableaux du dossier `donnees_publiques/` (indicateurs, qualité, taux de change), qui sont des données dérivées de sources publiques. L'assistant en langage naturel n'y est pas disponible : il tourne en local avec Ollama.
 
+## Lecteur de rapports annuels
+
+Pose une question en français sur le rapport annuel 2025 de LVMH, Hermès, L'Oréal, TotalEnergies, Kering ou Danone, et obtient une réponse courte avec la section du rapport qui la fonde.
+
+```bash
+# 1. Construire le corpus (réseau, quelques secondes par société)
+python -m assistant.construire_rapports --tout
+
+# 2. Poser une question (Ollama lancé ; nommer la société dans la question)
+python -m assistant.lecteur_rapport "Quel est le résultat net part du Groupe de Danone en 2025 ?"
+
+# 3. Mesurer
+python -m assistant.evaluation_lecteur --recherche   # recherche seule, sans modèle, instantané
+python -m assistant.evaluation_lecteur               # réponses complètes (environ 15 à 30 minutes)
+```
+
+**Comment ça marche**
+
+1. Le texte du rapport (XHTML ESEF) est découpé en passages d'environ 220 mots, chacun rattaché à sa section. Les titres sont repérés par leurs balises, ou, pour les rapports issus d'un logiciel de mise en page (Kering, Danone), par la taille de police lue dans le CSS.
+2. Les six passages les plus proches de la question sont retrouvés par BM25 (méthode par mots-clés). Si la question nomme une société, seul son rapport est interrogé.
+3. Un modèle local (qwen2.5:3b via Ollama, température 0) rédige la réponse à partir de ces seuls passages.
+4. **Garde-fou** : une réponse qui cite un nombre absent des passages est refusée (« Réponse non vérifiable »). Si les passages ne répondent pas, le lecteur doit dire « Information absente du rapport. »
+
+**Évaluation** : 66 questions (`assistant/questions_evaluation.json`) : 40 chiffres, 5 chiffres par activité, 15 faits dans le texte, 6 refus attendus. Pour LVMH, les 40 questions ont été relues à la main contre le rapport. Pour les cinq autres sociétés, les chiffres attendus viennent des balises iXBRL du rapport et n'ont été gardés que s'ils figurent aussi dans le texte ; les noms de dirigeants ont été vérifiés dans le texte. Une réponse est juste si elle contient le nombre attendu, écrit à l'identique ou autrement (« 24,3 Mds € » pour 24 322 millions), mais pas un nombre voisin (21,85 pour 21,86) ni un faux ordre de grandeur.
+
+| Mesure (22 décembre 2026) | Résultat |
+|---|---|
+| Recherche seule : le bon passage est dans les 6 retrouvés | 53 sur 60 |
+| Réponses complètes avec qwen2.5:3b | **50 sur 66** (chiffres 26/40, segments 5/5, texte 13/15, refus 6/6) |
+| Par société | LVMH 33/40, Hermès 6/6, L'Oréal 4/5, Danone 4/6, Kering 2/4, TotalEnergies 1/5 |
+
+Les 6 refus sur 6 sont réussis : le lecteur n'invente pas de réponse hors du rapport. Les échecs viennent surtout du petit modèle, qui prend parfois un nombre voisin dans un tableau (un autre exercice, un sous-total) ou ne trouve pas un chiffre présent dans les passages. La comparaison avec un modèle plus grand et avec une recherche par embeddings est la suite prévue.
+
 ## Tests
 
 ```bash
@@ -104,11 +137,11 @@ Les tests ne font aucun appel réseau : les données de la SEC et de l'AMF sont 
 | `ingestion/sec_connector.py` | Connecteur SEC : récupération et sauvegarde brute |
 | `ingestion/esef_connector.py` | Connecteur AMF : rapports annuels ESEF et lecture iXBRL |
 | `transform/` | Couches silver (SEC et IFRS), gold, devises, contrôles de qualité, stockage SQLite |
-| `assistant/` | Requêtes autorisées et assistant (modèle local ou repli sans modèle) |
+| `assistant/` | Requêtes autorisées, assistant (modèle local ou repli sans modèle), lecteur de rapports annuels et son évaluation |
 | `run_pipeline.py` | Collecte et couche silver pour les sociétés américaines |
 | `run_esef.py` | Collecte et couche silver pour les sociétés du CAC 40 |
 | `app.py` | Interface Streamlit |
-| `tests/` | Tests `pytest` (96 tests) |
+| `tests/` | Tests `pytest` (114 tests) |
 | `donnees_publiques/` | Tableaux finaux publiés avec le site, et taux de change BCE |
 
 ## Choix techniques
@@ -142,7 +175,8 @@ Les tests ne font aucun appel réseau : les données de la SEC et de l'AMF sont 
 - [x] Sociétés du CAC 40 déposées à l'AMF (lecture ESEF / IFRS)
 - [x] Conversion dollar / euro avec choix de la devise
 - [ ] Option assistant avec un modèle Claude payant
-- [ ] RAG sur les rapports annuels en PDF
+- [x] Lecteur de rapports annuels sur 6 sociétés, évalué sur 66 questions
+- [ ] Lecteur : plus de rapports, recherche par embeddings, comparaison avec un modèle plus grand
 - [ ] Vérification des ISIN et de la composition du CAC 40 sur Euronext
 - [ ] Démonstration vidéo et déploiement public
 

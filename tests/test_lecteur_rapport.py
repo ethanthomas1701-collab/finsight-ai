@@ -96,14 +96,16 @@ def test_retire_la_citation_inventee_par_le_modele():
 def test_questions_evaluation_bien_formees():
     from assistant.evaluation_lecteur import charger_questions, resume_par_type
     questions = charger_questions()
-    assert len(questions) == 40
+    from assistant.construire_rapports import SOCIETES
+    assert len(questions) >= 40
     assert len({q["id"] for q in questions}) == len(questions)
     for q in questions:
         assert q["type"] in {"chiffre", "segment", "texte", "refus"}
+        assert q["rapport"] in SOCIETES
         assert q["question"].endswith("?") and q["attendu"]
         if q["type"] == "refus":
             assert q["attendu"] == ABSENT
-    assert sum(t for _, t in resume_par_type([{**q, "reussi": True} for q in questions]).values()) == 40
+    assert sum(t for _, t in resume_par_type([{**q, "reussi": True} for q in questions]).values()) == len(questions)
 
 
 def test_evaluer_recherche_trouve_le_passage_attendu():
@@ -125,3 +127,61 @@ def test_chiffres_separe_les_nombres_voisins_d_un_tableau():
     extraits = [{"section": "Mode", "texte": "Ventes (en millions d'euros) 37 770 41 060 42 169"}]
     assert chiffres_non_sources("Les ventes sont de 37 770 millions.", extraits) == set()
     assert chiffres_non_sources("Les ventes sont de 99 999 millions.", extraits) == {"99999"}
+
+
+def test_titre_imbrique_dans_un_div_est_detecte():
+    from assistant.lecteur_rapport import extraire_sections
+    xhtml = ('<div class="a"><h2>Résultats 2025</h2><p>Le chiffre d\'affaires atteint 16 002 millions.</p></div>'
+             '<div class="a"><h2>Bilan</h2><p>Le total de l\'actif est de 24 322 millions.</p></div>')
+    blocs = extraire_sections(xhtml)
+    assert blocs == [("Résultats 2025", "Le chiffre d'affaires atteint 16 002 millions."),
+                     ("Bilan", "Le total de l'actif est de 24 322 millions.")]
+
+
+def test_titre_detecte_par_la_taille_de_police():
+    from assistant.lecteur_rapport import extraire_sections, tailles_de_police
+    css = ("<style>.charStyle-corps{font-size:8pt;font-weight:normal}"
+           ".charStyle-titre{font-size:14pt;font-weight:normal}</style>")
+    corps = "".join(f'<div><span class="f charStyle-corps">Texte courant numéro {i}.</span></div>' for i in range(6))
+    xhtml = (css + corps + '<div><span class="f charStyle-titre">Résultats de l\'exercice</span></div>'
+             '<div><span class="f charStyle-corps">Le chiffre d\'affaires atteint 27 283 millions.</span></div>')
+    tailles, courant = tailles_de_police(xhtml)
+    assert courant == 8.0 and tailles["charStyle-titre"] == 14.0
+    blocs = extraire_sections(xhtml)
+    assert blocs[-1] == ("Résultats de l'exercice", "Le chiffre d'affaires atteint 27 283 millions.")
+
+
+def test_sans_regles_charstyle_aucune_detection_par_taille():
+    from assistant.lecteur_rapport import tailles_de_police
+    assert tailles_de_police("<p>Texte sans style</p>") == ({}, 0.0)
+
+
+def test_evaluer_reprend_les_lignes_deja_faites_et_signale_chaque_question():
+    from assistant.evaluation_lecteur import evaluer
+    passages = [{"section": "Résultat", "texte": "Les ventes s'élèvent à 80 807 millions d'euros."}]
+    questions = [{"id": "a", "type": "chiffre", "question": "Quelles sont les ventes ?", "attendu": "80 807", "variantes": []},
+                 {"id": "b", "type": "chiffre", "question": "Quelles sont les ventes nettes ?", "attendu": "80 807", "variantes": []}]
+    deja = [{"id": "a", "reussi": True, "reponse": "déjà faite"}]
+    vues = []
+    import assistant.evaluation_lecteur as ev
+    ancien = ev.repondre
+    ev.repondre = lambda q, p: {"reponse": "Les ventes : 80 807 millions.", "sources": []}
+    try:
+        lignes = evaluer(passages, questions, deja=deja, apres=vues.append)
+    finally:
+        ev.repondre = ancien
+    assert [l["id"] for l in lignes] == ["a", "b"]
+    assert lignes[0]["reponse"] == "déjà faite"
+    assert [v["id"] for v in vues] == ["b"] and vues[0]["reussi"]
+
+
+def test_nombre_present_tolere_le_format_mais_pas_l_erreur():
+    from assistant.evaluation_lecteur import nombre_present
+    assert nombre_present("Le total de l'actif est de 24,3 Mds €.", "24 322")
+    assert nombre_present("La dette nette est de 6,857 milliards d'euros.", "6 857")
+    assert nombre_present("Capitaux propres : 35 003,8 millions d'euros.", "35 004")
+    assert nombre_present("Le résultat est de 21,86 euros.", "21,86")
+    assert not nombre_present("Le résultat est de 21,85 euros.", "21,86")      # chiffre voisin
+    assert not nombre_present("Capitaux propres : 68,949 millions d'euros.", "68 949")  # faux ordre de grandeur
+    assert not nombre_present("Le total est de 20 443 millions.", "41 182")
+    assert not nombre_present("Information absente du rapport.", "80 807")
