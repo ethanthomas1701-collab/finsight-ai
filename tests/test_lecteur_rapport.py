@@ -236,3 +236,32 @@ def test_repondre_avec_extraits_renvoie_la_reponse_et_les_passages():
     assert [e["societe"] for e in resultat["extraits"]] == ["a"]          # seul le rapport d'Alpha est interrogé
     assert "3 400" not in vu["prompt"]
     assert resultat["sources"]
+
+
+def test_appeler_claude_n_envoie_ni_temperature_ni_reflexion(monkeypatch):
+    import sys
+    import types
+    from assistant import lecteur_rapport as L
+    vus = {}
+
+    class FauxClient:
+        class messages:
+            @staticmethod
+            def create(**kwargs):
+                vus.update(kwargs)
+                bloc = types.SimpleNamespace(type="text", text="Réponse de 1 200 millions.")
+                return types.SimpleNamespace(content=[types.SimpleNamespace(type="thinking"), bloc], stop_reason="end_turn")
+
+    monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=lambda: FauxClient()))
+    assert L.appeler_claude("question") == "Réponse de 1 200 millions."
+    assert "temperature" not in vus and "top_p" not in vus and "top_k" not in vus
+    assert vus["thinking"] == {"type": "disabled"} and vus["model"] == "claude-haiku-5-5"
+
+    class Refus(FauxClient):
+        class messages:
+            @staticmethod
+            def create(**kwargs):
+                return types.SimpleNamespace(content=[], stop_reason="refusal")
+
+    monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=lambda: Refus()))
+    assert L.appeler_claude("question") == L.REFUS_MODELE

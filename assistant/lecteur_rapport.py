@@ -258,17 +258,27 @@ def chiffres_non_sources(reponse, extraits, question=""):
 MODELE_CLAUDE = "claude-haiku-5-5"
 
 
+REFUS_MODELE = "Le modèle a refusé de répondre."
+
+
 def appeler_claude(message, modele=MODELE_CLAUDE):
-    """Rédaction par l'API Claude. Nécessite ANTHROPIC_API_KEY ; le SDK la lit dans l'environnement."""
+    """Rédaction par l'API Claude. Nécessite ANTHROPIC_API_KEY ; le SDK la lit dans l'environnement.
+
+    Claude Haiku 5.5 refuse `temperature`, `top_p` et `top_k` (erreur 400) : on ne les envoie pas.
+    La réflexion adaptative est active par défaut et compte dans `max_tokens` : on la désactive, car la
+    réponse tient dans les extraits fournis et le test doit rester reproductible et peu coûteux.
+    """
     import anthropic
 
     client = anthropic.Anthropic()
     reponse = client.messages.create(
         model=modele,
-        max_tokens=600,
-        temperature=0,
+        max_tokens=1024,
+        thinking={"type": "disabled"},
         messages=[{"role": "user", "content": message}],
     )
+    if getattr(reponse, "stop_reason", None) == "refusal":
+        return REFUS_MODELE
     return "".join(bloc.text for bloc in reponse.content if getattr(bloc, "type", "") == "text").strip()
 
 
