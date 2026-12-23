@@ -7,6 +7,7 @@ L'index `data/rapports/index.json` liste les sociétés disponibles pour le lect
 Lancement, depuis la racine du dépôt (réseau nécessaire) :
     python -m assistant.construire_rapports hermes loreal totalenergies
     python -m assistant.construire_rapports --tout
+    python -m assistant.construire_rapports --tout --tableaux   # lignes de tableaux entières (option)
 """
 
 import json
@@ -38,7 +39,7 @@ def _annee_du_depot(depot):
     return annee - 1 if mois <= 7 else annee
 
 
-def construire(slug, dossier=DOSSIER):
+def construire(slug, dossier=DOSSIER, tableaux=False):
     """Télécharge le dernier rapport de la société et enregistre ses passages. Renvoie l'entrée d'index."""
     nom, isin, alias = SOCIETES[slug]
     depots = trouver_depots_annuels(isin)
@@ -47,7 +48,7 @@ def construire(slug, dossier=DOSSIER):
     depot = depots[0]
     annee = _annee_du_depot(depot)
     xhtml = rapport_xhtml(telecharger(depot["url"]))
-    passages = decouper(extraire_sections(xhtml))
+    passages = decouper(extraire_sections(xhtml, tableaux=tableaux))
     dossier.mkdir(parents=True, exist_ok=True)
     fichier = f"{slug}-{annee}.json"
     (dossier / fichier).write_text(json.dumps(passages, ensure_ascii=False), encoding="utf-8")
@@ -75,7 +76,7 @@ def main(arguments=None):
     entrees = []
     for slug in slugs:
         try:
-            entree = construire(slug)
+            entree = construire(slug, tableaux="--tableaux" in arguments)
         except EsefError as erreur:
             print(f"ÉCHEC {slug} : {erreur}")
             continue

@@ -4,6 +4,7 @@ from assistant.lecteur_rapport import (
     ABSENT,
     decouper,
     extraire_sections,
+    morceaux_de_tableau,
     rechercher,
     repondre,
     sections_sources,
@@ -305,3 +306,18 @@ def test_recherche_simple_par_defaut_et_option_par_variable(monkeypatch):
     assert recherche_amelioree_par_defaut() is False
     monkeypatch.setenv("LECTEUR_RECHERCHE", "amelioree")
     assert recherche_amelioree_par_defaut() is True
+
+
+def test_tableau_de_chiffres_garde_les_lignes_et_repete_l_entete():
+    lignes = "".join(f"<tr><td><p>Poste {i}</p></td><td>{i} 000</td><td>{i} 500</td></tr>" for i in range(1, 9))
+    tableau = f"<table><tr><td>En millions</td><td>2025</td><td>2024</td></tr>{lignes}</table>"
+    morceaux = morceaux_de_tableau(tableau, mots_max=20)
+    assert len(morceaux) > 1
+    assert all(m.startswith("En millions | 2025 | 2024 ; ") for m in morceaux)
+    assert "Poste 1 | 1 000 | 1 500" in morceaux[0]
+
+
+def test_tableau_de_mise_en_page_reste_du_texte():
+    tableau = "<table><tr><td><p>Un paragraphe de texte courant.</p></td></tr></table>"
+    assert morceaux_de_tableau(tableau) == []
+    assert extraire_sections(tableau) == [("Introduction", "Un paragraphe de texte courant.")]

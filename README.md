@@ -140,6 +140,8 @@ Les 6 refus sur 6 sont réussis : le lecteur n'invente pas de réponse hors du r
 
 Les embeddings placent le bon passage en tête plus souvent, mais en font sortir d'autres des 6 passages envoyés au modèle : ils n'améliorent pas ce qui compte ici. Une combinaison (les 2 ou 3 premiers de l'hybride, complétés par BM25) donne 51. **BM25 reste la méthode retenue.** La comparaison avec un modèle de rédaction plus grand est la suite prévue.
 
+**Garder les lignes des tableaux entières : essayé, non retenu** (23 décembre 2026). Par défaut, chaque cellule d'un tableau est lue séparément, et un libellé peut se retrouver loin de ses chiffres. L'option `--tableaux` de `construire_rapports` garde chaque ligne entière et répète l'en-tête avec les années. Sur les mêmes 66 questions, le bon passage figure dans les six retrouvés 51 fois sur 60 (53 sans l'option) et qwen2.5:3b répond juste 48 fois sur 66 (50 sans) : 2 questions gagnées, 4 perdues. **Le découpage d'origine reste le réglage par défaut.**
+
 ## Tests
 
 ```bash
@@ -160,7 +162,7 @@ Les tests ne font aucun appel réseau : les données de la SEC et de l'AMF sont 
 | `run_esef.py` | Collecte et couche silver pour les sociétés du CAC 40 |
 | `app.py` | Interface Streamlit des indicateurs |
 | `app_lecteur.py` | Interface Streamlit du lecteur de rapports (locale) |
-| `tests/` | Tests `pytest` (131 tests) |
+| `tests/` | Tests `pytest` (133 tests) |
 | `donnees_publiques/` | Tableaux finaux publiés avec le site, et taux de change BCE |
 
 ## Choix techniques

@@ -108,8 +108,51 @@ def _texte_propre(brut):
 _RE_TITRE_HN = re.compile(r"(<h[1-6]\b[^>]*>.*?</h[1-6]>)", re.S | re.I)
 
 
-def extraire_sections(xhtml):
-    """Renvoie une liste de (section, texte) : chaque bloc de texte porte le titre qui le précède."""
+# Tableaux : lus cellule par cellule, un libellé perd ses chiffres et son année. On garde donc chaque
+# ligne entière (« Total actif | 143 000 | 149 000 ») et on répète l'en-tête à chaque morceau.
+_RE_TABLEAU = re.compile(r"(<table\b[^>]*>.*?</table>)", re.S | re.I)
+_RE_LIGNE = re.compile(r"<tr\b[^>]*>(.*?)</tr>", re.S | re.I)
+_RE_CELLULE = re.compile(r"<t[dh]\b[^>]*>(.*?)</t[dh]>", re.S | re.I)
+_RE_ANNEE = re.compile(r"\b20[12]\d\b")
+_RE_MONTANT = re.compile(r"^[(\-–]?\s?\d[\d\s.,]*\)?\s?%?$")
+MOTS_PAR_MORCEAU = 110
+
+
+def morceaux_de_tableau(tableau, mots_max=MOTS_PAR_MORCEAU):
+    """Découpe un tableau de chiffres en morceaux « en-tête + lignes ». Liste vide si ce n'en est pas un.
+
+    Certains rapports mettent du texte courant dans des tableaux de mise en page : on ne traite comme
+    tableau de chiffres que celui où au moins deux lignes portent un montant à côté d'un libellé.
+    """
+    lignes = []
+    for corps in _RE_LIGNE.findall(tableau):
+        cellules = [c for c in (_texte_propre(c) for c in _RE_CELLULE.findall(corps)) if c]
+        if cellules:
+            lignes.append(cellules)
+    chiffrees = sum(1 for c in lignes if len(c) >= 2 and any(_RE_MONTANT.match(x) for x in c[1:]))
+    if chiffrees < 2:
+        return []
+    entete = next((i for i, c in enumerate(lignes[:4]) if _RE_ANNEE.search(" ".join(c))), None)
+    tete = [" | ".join(c) for c in lignes[: entete + 1]] if entete is not None else []
+    morceaux, courant, nb_mots = [], [], 0
+    for cellules in lignes[len(tete):]:
+        ligne = " | ".join(cellules)
+        courant.append(ligne)
+        nb_mots += len(ligne.split())
+        if nb_mots >= mots_max:
+            morceaux.append(" ; ".join(tete + courant))
+            courant, nb_mots = [], 0
+    if courant:
+        morceaux.append(" ; ".join(tete + courant))
+    return morceaux
+
+
+def extraire_sections(xhtml, tableaux=False):
+    """Renvoie une liste de (section, texte) : chaque bloc de texte porte le titre qui le précède.
+
+    `tableaux=True` garde les lignes des tableaux de chiffres entières. Désactivé par défaut : mesuré le
+    23 décembre 2026, qwen2.5:3b répond alors moins bien (48/66 contre 50/66).
+    """
     styles = tailles_de_police(xhtml)
     xhtml = _RE_SCRIPT.sub(" ", xhtml)
     section = "Introduction"
@@ -120,14 +163,20 @@ def extraire_sections(xhtml):
             if len(titre) >= 3:
                 section = titre[:120]
             continue
-        for balise, attributs, contenu in _RE_BLOC.findall(fragment):
-            texte = _texte_propre(contenu)
-            if len(texte) < 3:
-                continue
-            if balise.lower().startswith("h") or _est_titre(attributs, contenu, texte, styles):
-                section = texte[:120]
-                continue
-            blocs.append((section, texte))
+        for partie in _RE_TABLEAU.split(fragment) if tableaux else [fragment]:
+            if tableaux and _RE_TABLEAU.fullmatch(partie):
+                morceaux = morceaux_de_tableau(partie)
+                if morceaux:
+                    blocs.extend((section, m) for m in morceaux)
+                    continue
+            for balise, attributs, contenu in _RE_BLOC.findall(partie):
+                texte = _texte_propre(contenu)
+                if len(texte) < 3:
+                    continue
+                if balise.lower().startswith("h") or _est_titre(attributs, contenu, texte, styles):
+                    section = texte[:120]
+                    continue
+                blocs.append((section, texte))
     return blocs
 
 
