@@ -177,7 +177,7 @@ Les tests ne font aucun appel réseau : les données de la SEC et de l'AMF sont 
 - **Périmètre** : les sociétés américaines (SEC) et les sociétés du CAC 40 déposées à l'AMF. Airbus, STMicroelectronics, Stellantis, Euronext, ArcelorMittal et Eurofins déposent aux Pays-Bas ou au Luxembourg : elles sont exclues.
 - **Composition du CAC 40** : la liste vient d'un article de référence (27/10/2026), pas directement d'Euronext, dont la page est protégée. Les ISIN n'ont pas été vérifiés sur Euronext.
 - **Historique** : l'ESEF s'applique depuis l'exercice 2020, donc les sociétés françaises ont 5 à 8 exercices, contre près de 20 pour les sociétés américaines.
-- **Free cash flow absent pour les sociétés françaises** : il n'existe pas de concept IFRS fiable pour les investissements.
+- **Free cash flow partiel pour les sociétés françaises** : il n'est calculé que si le rapport publie les achats d'immobilisations avec un concept IFRS standard. C'est le cas de 16 sociétés sur 34 ; pour les autres, la case reste vide.
 - **Chiffre d'affaires absent** pour les banques, les assurances et quelques autres sociétés (Sanofi, Unibail-Rodamco-Westfield) : elles n'ont pas de poste de chiffre d'affaires standard.
 - **Devises** : les montants sont convertis au taux moyen annuel de la BCE. Les ratios ne changent pas.
 - **Premiers exercices** : pour certaines sociétés américaines, le bilan est incomplet (total actif ou passif absent).
@@ -199,6 +199,10 @@ Les tests ne font aucun appel réseau : les données de la SEC et de l'AMF sont 
 - [x] Lecteur : comparaison avec un modèle de rédaction plus grand (Claude Haiku 5.5 : 53 contre 50 sur 66)
 - [ ] Vérification des ISIN et de la composition du CAC 40 sur Euronext
 - [ ] Démonstration vidéo et déploiement public
+
+## Licence
+
+Code sous licence [MIT](LICENSE). Les données sont dérivées des publications de la SEC, de l'AMF et de la BCE.
 
 ## Auteur
 
